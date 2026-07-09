@@ -326,6 +326,20 @@
       }
     }
 
+    // Parse "YYYY-MM-DD" as a local date; new Date(isoString) treats it as
+    // UTC midnight and shifts the displayed day back in US timezones.
+    function localDate(iso) {
+      if (!iso) return null;
+      const [y, m, d] = iso.split('-').map(Number);
+      if (!y || !m || !d) return null;
+      return new Date(y, m - 1, d);
+    }
+
+    function fmtDate(iso, opts) {
+      const d = localDate(iso);
+      return d ? d.toLocaleDateString('en-US', opts) : '';
+    }
+
     function render(data) {
       document.getElementById('loading').style.display = 'none';
       const content = document.getElementById('content');
@@ -334,7 +348,9 @@
       const allFights = [];
       const byEvent = {};
 
-      const weeks = Array.isArray(data) ? data : [data];
+      const weeks = (Array.isArray(data) ? data : [data])
+        .slice()
+        .sort((a, b) => (b.week || '').localeCompare(a.week || ''));
 
       for (const week of weeks) {
         for (const fight of week.fights) {
@@ -345,14 +361,16 @@
         }
       }
 
-      const total = allFights.filter(f => f.result !== null).length;
+      // "nc" = draw / no-contest / scratched bout — excluded from the record.
       const wins = allFights.filter(f => f.result === 'win').length;
+      const losses = allFights.filter(f => f.result === 'loss').length;
+      const total = wins + losses;
       const accuracy = total > 0 ? Math.round((wins / total) * 100) + '%' : '—';
 
       document.getElementById('accuracy').textContent = accuracy;
-      document.getElementById('overall-record').textContent = total > 0 ? `${wins}–${total - wins}` : '—';
+      document.getElementById('overall-record').textContent = total > 0 ? `${wins}–${losses}` : '—';
       document.getElementById('last-updated').textContent = weeks[0]?.week
-        ? new Date(weeks[0].week).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+        ? fmtDate(weeks[0].week, { month: 'short', day: 'numeric', year: 'numeric' })
         : '—';
       document.getElementById('fight-count').textContent = `${allFights.length} fight${allFights.length !== 1 ? 's' : ''} tracked`;
 
@@ -367,7 +385,7 @@
         html += `<div class="event-group">`;
         html += `<div class="event-header">
           <span class="event-name">${eventName}</span>
-          <span class="event-date">${group.date ? new Date(group.date).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : ''}</span>
+          <span class="event-date">${fmtDate(group.date, { month: 'long', day: 'numeric', year: 'numeric' })}</span>
         </div>`;
 
         for (const fight of group.fights) {
@@ -384,6 +402,8 @@
             resultHTML = `<span class="result-badge win">Correct</span>`;
           } else if (fight.result === 'loss') {
             resultHTML = `<span class="result-badge loss">Wrong</span>`;
+          } else if (fight.result === 'nc') {
+            resultHTML = `<span class="result-badge pending">Draw / NC</span>`;
           } else {
             resultHTML = `<span class="result-badge pending">Pending</span>`;
           }
